@@ -1,15 +1,27 @@
-
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import (
+    Query,
+    Depends,
+    File,
+    APIRouter,
+    HTTPException,
+    status,
+    UploadFile
+)
+from fastapi.responses import FileResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.student import Student
 from app.models.user import User
 from app.schemas.student import StudentCreate, StudentResponse
-
 from app.schemas.common import APIResponse
 from app.core.responses import success_response
-
+from app.services.file_service import (
+    save_student_document,
+    get_student_document
+)
 from app.services.student_service import (
     get_all_students,
     get_student_by_id,
@@ -19,7 +31,6 @@ from app.services.student_service import (
     StudentProfileAlreadyExists,
     StudentProfileNotFound
 )
-
 from app.core.dependencies import (
     get_db,
     require_admin,
@@ -54,7 +65,7 @@ def get_students(
     sort_order: Literal["asc", "desc"] = "asc",
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin)
-):    
+):
     students = get_all_students(
         db=db,
         skip=skip,
@@ -65,9 +76,10 @@ def get_students(
         sort_order=sort_order
     )
     return success_response(
-        message="Successfully retrieved all students data", 
-        data = students
-        )
+        message="Successfully retrieved all students data",
+        data=students
+    )
+
 
 # Admin only: Create a student
 @router.post(
@@ -89,10 +101,10 @@ def add_student(
     admin: User = Depends(require_admin)
 ):
     try:
-        new_student =  create_student(db, student_data.name)
+        new_student = create_student(db, student_data.name)
         return success_response(
-            message = "Student created successfully.",
-            data = new_student
+            message="Student created successfully.",
+            data=new_student
         )
 
     except ValueError as error:
@@ -119,15 +131,15 @@ def create_my_profile(
     student_data: StudentCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
-):    
+):
     try:
         new_student = create_my_student_profile(
-                        db=db,
-                        user_id=current_user.id,
-                        name=student_data.name
-                    )
+            db=db,
+            user_id=current_user.id,
+            name=student_data.name
+        )
         return success_response(
-            message="Your student profile created successfully", 
+            message="Your student profile created successfully",
             data=new_student
         )
 
@@ -160,9 +172,9 @@ def get_my_profile(
             user_id=current_user.id
         )
         return success_response(
-            message="Students retrieved successfully", 
+            message="Students retrieved successfully",
             data=students
-            )
+        )
 
     except StudentProfileNotFound as error:
         raise HTTPException(
@@ -171,7 +183,45 @@ def get_my_profile(
         )
 
 
-# Any authenticated user: Get your 
+# Upload a document for the authenticated student's profile
+@router.post(
+    "/me/documents",
+    response_model=APIResponse,
+    summary="Upload a student document",
+    description="Upload a PDF or image document for the authenticated student's profile."
+)
+def upload_my_document(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    student = db.scalar(select(Student).where(Student.user_id == current_user.id))
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student profile not found")
+
+    document = save_student_document(current_user.id, file)
+    return success_response("Document uploaded successfully", document)
+
+
+# Download a document belonging to the authenticated student
+@router.get(
+    "/me/documents/{file_id}",
+    summary="Download a student document",
+    description="Download a document belonging to the authenticated student."
+)
+def download_my_document(
+    file_id: str,
+    current_user: User = Depends(get_current_user)
+):
+    file_path, content_type = get_student_document(current_user.id, file_id)
+    return FileResponse(
+        path=file_path,
+        media_type=content_type,
+        filename=file_path.name
+    )
+
+
+# Any authenticated user: Get student by ID
 @router.get(
     "/{student_id}",
     response_model=APIResponse,
@@ -201,6 +251,6 @@ def get_student(
         )
 
     return success_response(
-                message = "Students retrieved successfully", 
-                data = student
-                )
+        message="Students retrieved successfully",
+        data=student
+    )

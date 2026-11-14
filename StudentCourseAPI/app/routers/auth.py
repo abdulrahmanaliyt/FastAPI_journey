@@ -1,16 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Request, BackgroundTasks
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
+
 from app.core.rate_limiter import limiter
 from app.core.dependencies import get_db, get_current_user
 from app.core.responses import success_response
 from app.core.security import create_access_token
 from app.models.user import User
 from app.schemas.common import APIResponse
-from app.schemas.user import UserCreate, UserResponse, Token
-
-from fastapi import BackgroundTasks, Request
-
+from app.schemas.user import UserCreate, Token
 from app.tasks.notifications import send_welcome_notification
 from app.services.auth_service import (
     register_user,
@@ -48,12 +46,12 @@ def register(
 ):
     try:
         new_user = register_user(db, user_data)
-        
+
         background_tasks.add_task(
             send_welcome_notification,
             new_user.email
         )
-        
+
         return success_response(
             message="User registered successfully",
             data=new_user
@@ -69,7 +67,7 @@ def register(
 # Login
 @router.post(
     "/login",
-    response_model=APIResponse,
+    response_model=Token,
     summary="Login and obtain access token",
     description="""
     Authenticate a user using email and password.
@@ -109,13 +107,10 @@ def login(
 
         access_token = create_access_token(user.id)
 
-        return success_response(
-            message="Login successful",
-            data={
-                "access_token": access_token,
-                "token_type": "bearer"
-            }
-        )
+        return {
+            "access_token": access_token,
+            "token_type": "bearer"
+        }
 
     except InvalidCredentialsError as error:
         raise HTTPException(

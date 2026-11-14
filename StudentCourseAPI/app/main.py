@@ -39,6 +39,9 @@ app = FastAPI(
     Built with FastAPI, PostgreSQL, and SQLAlchemy.
     """,
     version="2.0.0",
+    swagger_ui_parameters={
+        "persistAuthorization": True,
+    },
     contact={
         "name": "API Support",
     },
